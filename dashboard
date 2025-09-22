@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Noram — Планування (Пн–Сб)</title>
+<style>
+:root{
+  --bg:#0f1520;--panel:#111a27;--ink:#e6eefb;--muted:#9fb0c8;--stroke:#253247;
+  --slot:#0b1624;--pill:#132234;--ok:#3ddc97;--warn:#ffd54f;--err:#ff5d5d;--accent:#3aa0ff;
+  --extra:#f6c945;--soft:#1a2636;--overtime:#3a0b0b;--overtimeBorder:#ff4747;--sec:#66b3ff;
+}
+*{box-sizing:border-box} html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif}
+.wrap{padding:16px 16px 28px}
+.topbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.h1{font-size:22px;font-weight:800;margin-right:auto}
+.btn{background:var(--pill);border:1px solid var(--stroke);color:var(--ink);padding:8px 12px;border-radius:12px;cursor:pointer;user-select:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.pill{background:var(--pill);border:1px solid var(--stroke);color:var(--ink);padding:8px 12px;border-radius:999px}
+.pill.active{outline:2px solid var(--accent)}
+.grid{display:grid;grid-template-columns:320px 1fr;gap:16px;margin-top:12px}
+.panel{background:var(--panel);border:1px solid var(--stroke);border-radius:16px;padding:12px}
+.leftHead{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+input,select,textarea{background:#0d1726;border:1px solid var(--stroke);color:var(--ink);border-radius:12px;padding:10px 12px}
+.queue{max-height:68vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px}
+.projHead{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-weight:700;margin:8px 4px 4px}
+.sa{background:#0b1624;border:1px dashed #2a3a55;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;cursor:grab}
+.sa .left{display:flex;align-items:center;gap:8px}
+.saTitle{font-weight:700}
+.saSub{font-size:12px;color:var(--muted)}
+
+/* Gantt frame */
+.days{display:grid;grid-template-columns:200px repeat(6,1fr);gap:8px;margin-bottom:6px;align-items:end}
+.dayHead{color:var(--ink);font-weight:800;text-align:center}
+.stageRow{display:grid;grid-template-columns:200px repeat(6,1fr);gap:8px;align-items:start;margin-bottom:10px}
+.stageName{font-weight:800;padding:0 6px 4px}
+.slotWrap{display:flex;flex-direction:column;gap:4px}
+.slotHead{font-size:12px;color:var(--muted);text-align:left;padding-left:2px;height:16px}
+.slot{min-height:120px;background:var(--slot);border:2px dashed #2a3a55;border-radius:16px;padding:8px;display:flex;flex-direction:column;gap:6px;position:relative}
+.slot.drop{outline:2px solid var(--accent)}
+
+/* SA badge */
+.badge{position:relative;background:#0d1a2a;border:1.5px solid #354864;color:#e7f1ff;border-radius:18px;padding:6px 10px;
+       font-weight:800;display:flex;align-items:center;gap:10px;cursor:grab;min-height:26px}
+.badge.planned{border-color:#465a78}
+.badge.inprogress{border-color:var(--warn)}
+.badge.done{border-color:var(--ok)}
+.badge.hold,.badge.problem{border-color:var(--err)}
+.badge .frame{letter-spacing:.4px}
+.badge .star{margin-left:auto}
+
+/* прогрес-полоса (дуже тонка) */
+.slaBar{height:2px;border-radius:999px;background:#143149;overflow:hidden}
+.slaFill{height:100%;
+         background:linear-gradient(90deg,#67c4ff 0%,#5dd3ff 50%,#ffd54f 100%);
+         transform-origin:left;transform:scaleX(0)}
+
+/* овертайм */
+.overtime{padding:2px 8px;border-radius:10px;background:var(--overtime);
+  border:1px solid var(--overtimeBorder);font-weight:800;width:max-content}
+.overtime .tt{font-variant-numeric:tabular-nums;color:var(--sec)}
+
+/* drag */
+.dragging{outline:2px solid #69b7ff;outline-offset:2px}
+
+/* modal */
+.modalBack{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:60}
+.modal{width:min(880px,94vw);background:#0f1b2b;border:1px solid #2b3a50;border-radius:18px;padding:16px}
+.modalHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.x{cursor:pointer;font-size:20px;opacity:.8}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.row>*{flex:1}
+.hist{max-height:240px;overflow:auto;border:1px solid #203048;border-radius:12px;padding:10px;background:#0c1626;font-size:13px}
+.hist .h{margin:0 0 6px 0}
+.hist .hold,.hist .problem{color:#ffb3b3}
+.small{font-size:12px;color:var(--muted)}
+.tile{background:#0d1726;border:1px solid var(--stroke);padding:6px 10px;border-radius:10px}
+.telemetry{display:flex;gap:8px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="h1">Noram — Планування (Пн–Сб)</div>
+
+    <select id="userSel" class="btn">
+      <option>Ivan (Admin)</option>
+      <option>Oksana</option>
+    </select>
+
+    <button class="btn" id="weekPrev">◀ Тиждень</button>
+    <div class="pill" id="weekLabel">—</div>
+    <button class="btn" id="weekNext">Тиждень ▶</button>
+
+    <button class="btn" id="overnight">🌙 Переночувало</button>
+    <button class="btn" id="auto">⚙️ Авто-розклад</button>
+
+    <div class="telemetry" id="telemetry"></div>
+
+    <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn" id="save">Зберегти JSON</button>
+      <button class="btn" id="load">Завантажити JSON</button>
+      <button class="btn" id="csv">Експорт CSV</button>
+      <button class="btn" id="clear">Очистити</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Ліва панель -->
+    <div class="panel">
+      <div class="leftHead">
+        <select id="projFilter" class="btn"><option value="all">всі проекти</option></select>
+        <input id="search" placeholder="Пошук: SA / рама / клієнт"/>
+      </div>
+      <div class="row">
+        <input id="nfcSa" placeholder="SA-60001"/>
+        <div style="flex:0;display:flex;gap:6px">
+          <button class="btn" id="nfcBack">◀ Back</button>
+          <button class="btn" id="nfcScan">Scan NFC ▶</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn" id="saSingle">+ SA (single)</button>
+        <button class="btn" id="saBatch">+ SA (batch)</button>
+      </div>
+      <div id="queue" class="queue"></div>
+    </div>
+
+    <!-- Правий блок -->
+    <div class="panel">
+      <div class="small" style="margin-bottom:6px">
+        DnD зліва ⇄ у слоти. Ліміт плану: <b>5/день</b>, Extra: <b>+3</b>, Hard cap: <b>8</b>.
+        Заголовок кожного слоту показує <b>x/5</b> та <b>(+n)</b> екстра (жовтим).
+      </div>
+
+      <div id="days" class="days"></div>
+      <div id="rows"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка SA -->
+<div class="modalBack" id="saModalBack">
+  <div class="modal">
+    <div class="modalHead">
+      <div id="saModalTitle" style="font-weight:800;font-size:18px">SA</div>
+      <div class="x" id="saClose">✕</div>
+    </div>
+
+    <div class="row">
+      <div class="pill" id="m_planned">Planned</div>
+      <div class="pill" id="m_inprogress">In progress</div>
+      <div class="pill" id="m_done">Done</div>
+      <div class="pill" id="m_hold">Hold</div>
+      <div class="pill" id="m_problem">Problem</div>
+    </div>
+
+    <div class="row">
+      <select id="m_project"></select>
+      <label class="small">SLA (год): <input id="m_sla" type="number" step="0.1" min="0.05"/></label>
+      <label class="small"><input type="checkbox" id="m_priority"/> пріоритет ★</label>
+    </div>
+
+    <div class="row">
+      <select id="m_reason">
+        <option value="">— Причина (для Hold/Problem) —</option>
+        <option>Проблема із геометрією рами</option>
+        <option>Скло не підходить по розмірах</option>
+        <option>На розгляді креслення (помилки)</option>
+        <option>QC повернув на доопрацювання</option>
+      </select>
+      <input id="m_note" placeholder="Нотатка / опис"/>
+    </div>
+
+    <div class="row">
+      <div class="hist" id="m_hist"></div>
+    </div>
+    <div class="row">
+      <div class="small badgeHint">* SA/Frame не редагуються — змінюємо лише статус/причину/пріоритет/SLA (SLA лише Admin).</div>
+      <div style="flex:1"></div>
+      <button class="btn" id="m_save">Зберегти</button>
+      <button class="btn" id="m_close2">Закрити</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =========================
+   0) КОНСТАНТИ / ДАНІ
+========================= */
+const STAGES = [
+  "CNC","Порізка","Локальний склад","Збірка","Локальний склад",
+  "Лінія бекпани","Лінія аксесуари","Лінія скління","Лінія склеювання",
+  "Лінія завершення","Локальний склад","Упаковка","Локальний склад","Доставка"
+];
+const CAP_PER_DAY = 5;
+const EXTRA_MAX_PER_DAY = 3;
+const HARD_MAX_PER_DAY = 8;
+const WEEK_DAYS = 6;
+
+let projects = ["BlurOne","Cool Storage","West Metro"];
+let store = {
+  weekStart: startOfWeek(new Date()),
+  queue: [],
+  placementsByWeek: {}, // { weekKey: { saId -> {id,stage,day,placedAt} } }
+  items: {}
+};
+let currentUser = "Ivan (Admin)";
+
+seed();
+
+/* =========================
+   1) УТИЛІТИ
+========================= */
+function startOfWeek(d){
+  const x = new Date(d); const day = (x.getDay()+6)%7; // 0=Пн
+  x.setHours(0,0,0,0); x.setDate(x.getDate()-day);
+  return x;
+}
+function fmtDay(d){return d.toLocaleDateString('uk-UA',{day:'2-digit',month:'2-digit'})}
+function weekKey(d=store.weekStart){ return d.toISOString().slice(0,10); }
+function getWeekDates(){
+  const arr=[]; for(let i=0;i<WEEK_DAYS;i++){ const d=new Date(store.weekStart); d.setDate(d.getDate()+i); arr.push(d); }
+  return arr;
+}
+function getPlacements(){ const wk=weekKey(); store.placementsByWeek[wk] ??= {}; return store.placementsByWeek[wk]; }
+function now(){return new Date()}
+function msFmt(ms){
+  if(ms<=0||!isFinite(ms)) return `0s`;
+  if(ms<60000) return `${Math.floor(ms/1000)}s`;
+  const m = Math.floor(ms/60000);
+  if(m<60) return `${m}m`;
+  const h = Math.floor(m/60), mm = m%60;
+  return `${h}h ${mm}m`;
+}
+
+/* =========================
+   2) РОЛІ / ПРАВА
+========================= */
+const userSel = document.getElementById('userSel');
+userSel.onchange = ()=>{ currentUser = userSel.value; renderAll(); }
+function isAdmin(){ return currentUser.startsWith('Ivan'); }
+function canReturnToQueue(){ return isAdmin(); }
+function canMoveAnywhere(){ return isAdmin(); }
+function canEditSLA(){ return isAdmin(); }
+
+/* =========================
+   3) ШАПКА ТИЖНЯ
+========================= */
+const weekLabel = document.getElementById('weekLabel');
+document.getElementById('weekPrev').onclick=()=>{store.weekStart.setDate(store.weekStart.getDate()-7); renderAll();}
+document.getElementById('weekNext').onclick=()=>{store.weekStart.setDate(store.weekStart.getDate()+7); renderAll();}
+
+/* =========================
+   4) ЛІВА ПАНЕЛЬ (Черга)
+========================= */
+const projFilter = document.getElementById('projFilter');
+const queueEl = document.getElementById('queue');
+const searchEl = document.getElementById('search');
+
+function fillProjectFilter(){
+  projFilter.innerHTML = `<option value="all">всі проекти</option>`+projects.map(p=>`<option>${p}</option>`).join('');
+}
+projFilter.onchange=renderQueue;
+searchEl.oninput=renderQueue;
+
+function filteredQueue(){
+  const q = store.queue.map(id=>store.items[id]).filter(Boolean).filter(sa=> matchSearch(sa));
+  const pf = projFilter.value; return (pf==='all')? q : q.filter(sa=>sa.project===pf);
+}
+function matchSearch(sa){
+  const s = (searchEl.value||'').trim().toLowerCase();
+  if(!s) return true;
+  return [sa.id, sa.frame, sa.project].some(v=>(v||'').toLowerCase().includes(s));
+}
+function groupQueue(){
+  const q = filteredQueue(); const byP = {};
+  q.forEach(sa=>{ (byP[sa.project] ??= []).push(sa); });
+  return byP;
+}
+function renderQueue(){
+  queueEl.innerHTML='';
+  const grouped = groupQueue();
+  const keys = Object.keys(grouped).sort((a,b)=>projects.indexOf(a)-projects.indexOf(b));
+  const placements = getPlacements();
+
+  keys.forEach(p=>{
+    const inPlan = Object.values(placements).filter(pl=> pl && store.items[pl.id]?.project===p).length;
+    const inQueue = (grouped[p]?.length)||0;
+    const head = document.createElement('div');
+    head.className='projHead';
+    head.innerHTML = `<div>${p}</div><div class="small">${inPlan} у плані / ${inQueue} в черзі</div>`;
+    queueEl.appendChild(head);
+
+    grouped[p].forEach(sa=>{
+      const el = document.createElement('div');
+      el.className='sa'; el.draggable=true; el.id = 'Q_'+sa.id;
+      el.innerHTML = `
+        <div class="left">
+          <div>
+            <div class="saTitle">${sa.frame} | ${sa.id}</div>
+            <div class="saSub">${sa.project}</div>
+          </div>
+        </div>
+        <div class="saSub">${sa.nightsTotal?('+'+sa.nightsTotal+'д'):'+0д'}</div>
+      `;
+      el.ondragstart=(e)=>{e.dataTransfer.setData('text/sa', sa.id);};
+      el.onclick=()=>openModal(sa.id);
+      queueEl.appendChild(el);
+    });
+  });
+
+  // Drop у чергу (повернення з ганта)
+  queueEl.ondragover=(e)=>{e.preventDefault(); if(canReturnToQueue()) queueEl.classList.add('drop')}
+  queueEl.ondragleave=()=>queueEl.classList.remove('drop');
+  queueEl.ondrop=(e)=>{
+    e.preventDefault(); queueEl.classList.remove('drop');
+    if(!canReturnToQueue()) return;
+    const saId = e.dataTransfer.getData('text/sa'); if(!saId) return;
+    removePlacement(saId);
+    if(!store.queue.includes(saId)) store.queue.unshift(saId);
+    historyPush(saId,'queue', 'Повернено у чергу');
+    renderAll();
+  }
+}
+
+/* =========================
+   5) ГАНТ
+========================= */
+const daysEl = document.getElementById('days');
+const rowsEl = document.getElementById('rows');
+
+function renderGanttFrame(){
+  const days = getWeekDates();
+  weekLabel.textContent = `${fmtDay(days[0])} – ${fmtDay(days[days.length-1])}`;
+  daysEl.innerHTML = `<div></div>` + days.map(d=>`<div class="dayHead">${d.toLocaleDateString('uk-UA',{weekday:'short'})}, ${fmtDay(d)}</div>`).join('');
+  rowsEl.innerHTML='';
+  STAGES.forEach((stage,si)=>{
+    const row = document.createElement('div'); row.className='stageRow';
+    const name = document.createElement('div'); name.className='stageName'; name.textContent=stage; row.appendChild(name);
+
+    const wrapCol = (di)=>{
+      const w = document.createElement('div'); w.className='slotWrap';
+      const head = document.createElement('div'); head.className='slotHead'; head.id = `H_${si}_${di}`; w.appendChild(head);
+      const slot = document.createElement('div');
+      slot.className='slot'; slot.dataset.stage=si; slot.dataset.day=di;
+
+      slot.ondragover=(e)=>{e.preventDefault(); slot.classList.add('drop')}
+      slot.ondragleave=()=>slot.classList.remove('drop');
+      slot.ondrop=(e)=>{
+        e.preventDefault(); slot.classList.remove('drop');
+        const saId = e.dataTransfer.getData('text/sa'); if(!saId) return;
+        placeOnGrid(saId, si, di, true);
+      }
+      w.appendChild(slot);
+      return w;
+    };
+    const daysCells = getWeekDates().map((_,di)=>wrapCol(di));
+    daysCells.forEach(c=>row.appendChild(c));
+    rowsEl.appendChild(row);
+  });
+}
+
+function updateSlots(){
+  // очистка
+  document.querySelectorAll('.slot').forEach(s=>{ s.innerHTML=''; });
+  // рендер
+  const placements = getPlacements();
+  for(const saId in placements){
+    const pl = placements[saId]; if(!pl) continue;
+    const slot = querySlot(pl.stage, pl.day); if(!slot) continue;
+    appendSaToSlot(saId, slot);
+  }
+  refreshSlotHeaders();
+}
+function querySlot(stage, day){ return rowsEl.querySelector(`.slot[data-stage="${stage}"][data-day="${day}"]`); }
+
+function appendSaToSlot(saId, slot){
+  const sa = store.items[saId]; if(!sa) return;
+  const el = document.createElement('div');
+  el.className = `badge ${sa.status}`; el.draggable=true; el.id = 'B_'+sa.id;
+  el.innerHTML = `
+    <span class="frame">${sa.frame}</span>
+    ${sa.priority?`<span class="star">★</span>`:''}
+  `;
+  const bar = document.createElement('div'); bar.className='slaBar';
+  const fill = document.createElement('div'); fill.className='slaFill'; fill.id='fill_'+sa.id;
+  bar.appendChild(fill); el.appendChild(bar);
+
+  const over = document.createElement('div'); over.className='overtime'; over.style.display='none';
+  over.innerHTML = `<span class="tt" id="ot_${sa.id}">+0s</span>`;
+  el.appendChild(over);
+
+  el.ondragstart=(e)=>{e.dataTransfer.setData('text/sa', sa.id);}
+  el.onclick=()=>openModal(sa.id);
+
+  slot.appendChild(el);
+}
+
+/* заголовки слотів (x/5 (+n)) */
+function refreshSlotHeaders(){
+  const placements = getPlacements();
+  const days = getWeekDates();
+  for(let si=0; si<STAGES.length; si++){
+    for(let di=0; di<WEEK_DAYS; di++){
+      const head = document.getElementById(`H_${si}_${di}`);
+      const slot = querySlot(si, di);
+      const pills = slot.querySelectorAll('.badge');
+      const count = pills.length;
+      const extra = Math.max(0, count - CAP_PER_DAY);
+      const shownExtra = Math.min(extra, 3); // відображаємо до +3
+      head.innerHTML = `${count}/${CAP_PER_DAY}` + (shownExtra>0? ` <span style="color:${getComputedStyle(document.documentElement).getPropertyValue('--extra')}">(+${shownExtra})</span>` : '');
+    }
+  }
+}
+
+/* =========================
+   6) РОЗМІЩЕННЯ / ПЕРЕМІЩЕННЯ
+========================= */
+function removePlacement(saId){
+  const p = getPlacements();
+  delete p[saId];
+}
+function placeOnGrid(saId, stage, day, manual=false){
+  const sa = store.items[saId]; if(!sa) return;
+  const p = getPlacements();
+  const prev = p[saId];
+
+  if(prev){
+    const back = stage - prev.stage < 0;
+    const allowBack = (sa.status==='hold' || sa.status==='problem');
+    if(back && !allowBack && !canMoveAnywhere()){
+      return alert('Заборонено правилами маршруту');
+    }
+  }
+
+  // ліміт у слоті (вручну не даємо > 5, крім hold/problem)
+  const slot = querySlot(stage, day);
+  const count = slot ? slot.querySelectorAll('.badge').length : 0;
+  if(count >= CAP_PER_DAY && !(sa.status==='hold' || sa.status==='problem')){
+    return alert('Ліміт 5/день. Дозволено перевищити лише для Hold/Problem або Overnight.');
+  }
+  if(count >= HARD_MAX_PER_DAY){ return alert('Hard cap 8/день'); }
+
+  // зняти з черги
+  store.queue = store.queue.filter(id=>id!==saId);
+
+  // запис плейсменту
+  p[saId] = {id: saId, stage, day, placedAt: now()};
+
+  // авто-Done: Local Storage ПІСЛЯ "Лінія завершення"
+  const idxDone = STAGES.indexOf('Лінія завершення');
+  if(stage > idxDone && STAGES[stage].includes('Локальний склад')){
+    sa.status='done'; sa.stageStartedAt=null; sa.overSlaStartedAt=null; sa.holdStartedAt=null;
+    historyPush(saId,'status','Auto Done (локальний склад після завершення)');
+  }
+
+  historyPush(saId,'grid', `${getWeekDates()[day].toLocaleDateString('uk-UA',{weekday:'short'})}: ${STAGES[stage]}`);
+  renderAll();
+}
+
+/* =========================
+   7) OVERNIGHT (переночувало)
+========================= */
+document.getElementById('overnight').onclick = overnight;
+function overnight(){
+  const p = getPlacements();
+  const toMove = Object.values(p).map(x=>({...x})); // копія
+
+  // не чіпаємо план (залишається!), переносимо лише ті, що стоять зараз — ДОДАЄМО до наступних днів як extra (до +3/день, hard 8)
+  for(const pl of toMove){
+    const sa = store.items[pl.id]; if(!sa) continue;
+
+    // збільшуємо лічильник ночей для SA
+    sa.nightsTotal = (sa.nightsTotal||0)+1;
+
+    let targetDay = Math.min(pl.day+1, WEEK_DAYS-1);
+    let placed = false;
+    for(let hop=0; hop<WEEK_DAYS; hop++){
+      const slot = querySlot(pl.stage, targetDay);
+      const count = slot ? slot.querySelectorAll('.badge').length : 0;
+
+      // дозволяємо extra до 8, але лише +3 поверх 5 планових
+      const extra = Math.max(0, count - CAP_PER_DAY);
+      const canExtra = (count < HARD_MAX_PER_DAY) && (extra < EXTRA_MAX_PER_DAY);
+
+      if(count < CAP_PER_DAY || canExtra){
+        // додаємо ДОДАТКОВО (не знімаючи попередній план)
+        const newId = pl.id; // той самий SA рухається далі — бізнес-правило: фактичне місце тепер — у новому дні
+        // фактичний запис переміщаємо (тобто візуально SA живе у актуальному дні),
+        // а "план" залишається неблокуючим (візуально — попередній слот стане без цього SA).
+        p[newId] = {id:newId,stage:pl.stage,day:targetDay,placedAt: now()};
+        placed = true;
+        // екстра-позначка активується лічильником в header (ми не дублюємо пігулкою)
+        historyPush(sa.id,'overnight', 'Нічний перенос: +1 день');
+        break;
+      }
+      // інакше пробуємо ще день далі
+      targetDay = Math.min(targetDay+1, WEEK_DAYS-1);
+    }
+    if(!placed){
+      // не вліз у жоден із днів — повертаємо у чергу
+      removePlacement(sa.id);
+      if(!store.queue.includes(sa.id)) store.queue.push(sa.id);
+      historyPush(sa.id,'overnight','Перенесено у чергу (нема місця)');
+    }
+  }
+  renderAll();
+}
+
+/* =========================
+   8) АВТО-РОЗКЛАД (CNC, 5/день)
+========================= */
+document.getElementById('auto').onclick=autoPlace;
+function autoPlace(){
+  let dayIdx = 0; const cncStage = 0;
+  const q = filteredQueue();
+  const p = getPlacements();
+
+  q.forEach(sa=>{
+    if(p[sa.id]) return;
+    for(; dayIdx<WEEK_DAYS; dayIdx++){
+      const slot = querySlot(cncStage, dayIdx);
+      const count = slot ? slot.querySelectorAll('.badge').length : 0;
+      if(count < CAP_PER_DAY){
+        placeOnGrid(sa.id, cncStage, dayIdx, true);
+        break;
+      }
+    }
+  });
+  renderAll();
+}
+
+/* =========================
+   9) NFC СИМУЛЯЦІЯ
+========================= */
+document.getElementById('nfcScan').onclick=()=>nfcMove(+1);
+document.getElementById('nfcBack').onclick=()=>nfcMove(-1);
+function nfcMove(dir){
+  const v = document.getElementById('nfcSa').value.trim(); if(!v) return;
+  const sa = store.items[v]; if(!sa){return alert('SA не знайдено');}
+  const p = getPlacements(); const pl = p[sa.id]; if(!pl){return alert('SA у черзі — помістіть у гант');}
+  const nextStage = Math.max(0, Math.min(STAGES.length-1, pl.stage + dir));
+  placeOnGrid(sa.id, nextStage, pl.day, true);
+}
+
+/* =========================
+   10) МОДАЛКА SA
+========================= */
+const saModalBack = document.getElementById('saModalBack');
+const saClose = document.getElementById('saClose');
+const m_close2 = document.getElementById('m_close2');
+const m_project = document.getElementById('m_project');
+const m_sla = document.getElementById('m_sla');
+const m_reason = document.getElementById('m_reason');
+const m_note = document.getElementById('m_note');
+const m_priority = document.getElementById('m_priority');
+const m_hist = document.getElementById('m_hist');
+const statusBtns = {
+  planned: document.getElementById('m_planned'),
+  inprogress: document.getElementById('m_inprogress'),
+  done: document.getElementById('m_done'),
+  hold: document.getElementById('m_hold'),
+  problem: document.getElementById('m_problem')
+};
+let currentSaId = null;
+
+function openModal(id){
+  const sa = store.items[id]; if(!sa) return;
+  currentSaId = id;
+  document.getElementById('saModalTitle').textContent = `${sa.frame} | ${sa.id} — ${sa.project}`;
+
+  // статус-кнопки
+  for(const k in statusBtns){ statusBtns[k].classList.remove('active'); }
+  statusBtns[sa.status].classList.add('active');
+
+  // проект
+  m_project.innerHTML = projects.map(p=>`<option ${p===sa.project?'selected':''}>${p}</option>`).join('');
+
+  // SLA (тільки адмін)
+  m_sla.value = ((sa.slaMinutes||3)/60).toFixed(2);
+  m_sla.disabled = !canEditSLA();
+
+  m_reason.value = sa.blockReason || '';
+  m_note.value = sa.note || '';
+  m_priority.checked = !!sa.priority;
+
+  // історія
+  m_hist.innerHTML = (sa.history||[]).map(h=>{
+    const cls=(h.type==='hold'||h.type==='problem')?'hold':'';
+    return `<div class="h ${cls}">• ${h.ts} — ${h.msg}</div>`;
+  }).join('') || '<div class="small">Нема записів</div>';
+
+  saModalBack.style.display='flex';
+}
+saClose.onclick=()=> saModalBack.style.display='none';
+m_close2.onclick=()=> saModalBack.style.display='none';
+
+for(const key in statusBtns){
+  statusBtns[key].onclick=()=>{
+    for(const k in statusBtns) statusBtns[k].classList.remove('active');
+    statusBtns[key].classList.add('active');
+  }
+}
+
+document.getElementById('m_save').onclick=()=>{
+  const sa = store.items[currentSaId]; if(!sa) return;
+  const newStatus = Object.entries(statusBtns).find(([k,el])=>el.classList.contains('active'))[0];
+  const prevStatus = sa.status;
+
+  sa.project = m_project.value;
+  if(canEditSLA()){
+    const slaH = Math.max(0.05, parseFloat(m_sla.value||0.05));
+    sa.slaMinutes = Math.round(slaH*60);
+  }
+  sa.blockReason = m_reason.value || '';
+  sa.note = m_note.value || '';
+  sa.priority = !!m_priority.checked;
+
+  if(newStatus!==prevStatus){
+    sa.status = newStatus;
+
+    // керування таймерами:
+    if (newStatus === 'inprogress'){
+      sa.stageStartedAt = Date.now();
+      sa.overSlaStartedAt = null;
+      sa.holdStartedAt = null;
+    } else {
+      sa.stageStartedAt = null;
+    }
+    if(newStatus === 'hold' || newStatus==='problem'){
+      if(!sa.holdStartedAt) sa.holdStartedAt = new Date();
+    } else {
+      sa.holdStartedAt = null;
+    }
+    if(newStatus==='done'){
+      sa.stageStartedAt = null; sa.overSlaStartedAt = null; sa.holdStartedAt = null;
+    }
+
+    historyPush(sa.id,'status',`Статус: ${prevStatus} → ${newStatus}${sa.blockReason?` (reason: ${sa.blockReason})`:''}`);
+  }
+
+  saModalBack.style.display='none';
+  renderAll();
+}
+
+/* =========================
+   11) СТВОРЕННЯ SA (single/batch)
+========================= */
+document.getElementById('saSingle').onclick = ()=>{
+  const proj = prompt('Проєкт (існуючий або новий):', projects[0]||'New Project');
+  if(!proj) return; if(!projects.includes(proj)) projects.unshift(proj);
+  const frame = prompt('Frame (напр. F-130):','F-'+(100+Math.floor(Math.random()*900)));
+  if(!frame) return;
+  const baseNum = autoNextNumber();
+  const id = 'SA-'+baseNum;
+  const sa = newSA(proj, frame, id);
+  store.items[id]=sa; store.queue.unshift(id);
+  renderAll();
+};
+document.getElementById('saBatch').onclick = ()=>{
+  const proj = prompt('Проєкт (існуючий або новий):', projects[0]||'New Project');
+  if(!proj) return; if(!projects.includes(proj)) projects.unshift(proj);
+  const count = Math.max(1, parseInt(prompt('Скільки створити?','10')||'1',10));
+  let seedStr = prompt('Стартовий номер SA (лише цифри, напр. 72001):','72001'); if(!seedStr) return;
+  let seed = parseInt(seedStr,10); if(!Number.isFinite(seed)) return;
+  for(let i=0;i<count;i++){
+    const id = 'SA-'+(seed+i);
+    const frame = 'F-'+(100+((seed+i)%900));
+    const sa = newSA(proj, frame, id);
+    store.items[id]=sa; store.queue.push(id);
+  }
+  renderAll();
+};
+function newSA(project, frame, id){
+  return {
+    id, frame, project,
+    status:'planned', priority:false,
+    slaMinutes:3, // 3 хв за замовчуванням
+    history:[], createdAt:now(),
+    nightsTotal:0,
+    stageStartedAt:null, overSlaStartedAt:null, holdStartedAt:null
+  };
+}
+function autoNextNumber(){
+  let max = 10000;
+  Object.keys(store.items).forEach(id=>{
+    const m = id.match(/SA-(\d+)/i); if(m) max = Math.max(max, parseInt(m[1],10));
+  });
+  return max+1;
+}
+
+/* =========================
+   12) ІСТОРІЯ
+========================= */
+function historyPush(saId, type, msg){
+  const sa = store.items[saId]; if(!sa) return;
+  sa.history ??= []; sa.history.unshift({ts: now().toLocaleString('uk-UA'), type, msg, by: currentUser});
+}
+
+/* =========================
+   13) LIVE-ТАЙМЕР (прогрес/овертайм)
+========================= */
+setInterval(()=>{
+  const p = getPlacements();
+  for(const id in p){
+    const sa = store.items[id]; if(!sa) continue;
+    const fill = document.getElementById('fill_'+id);
+    const ot = document.getElementById('ot_'+id);
+    const otWrap = ot ? ot.parentElement : null;
+
+    if(sa.status==='inprogress' && fill){
+      const slaMs = (sa.slaMinutes||3)*60*1000;
+      const started = sa.stageStartedAt ? new Date(sa.stageStartedAt).getTime() : null;
+      const nowT = Date.now();
+      if(started){
+        const elapsed = nowT - started;
+        if(elapsed < slaMs){
+          const pct = Math.max(0, Math.min(1, elapsed/slaMs));
+          fill.style.transform = `scaleX(${pct})`;
+          if(otWrap) otWrap.style.display='none';
+        }else{
+          fill.style.transform = 'scaleX(1)';
+          if(!sa.overSlaStartedAt) sa.overSlaStartedAt = new Date();
+          if(ot && otWrap){
+            const ms = nowT - new Date(sa.overSlaStartedAt).getTime();
+            ot.textContent = '+'+msFmt(ms);
+            otWrap.style.display='inline-block';
+          }
+        }
+      }else{
+        // якщо статус інпрогрес, але немає старту — ініціюємо
+        sa.stageStartedAt = Date.now();
+        if(otWrap) otWrap.style.display='none';
+      }
+    }else{
+      if(fill) fill.style.transform='scaleX(0)';
+      if(otWrap) otWrap.style.display='none';
+    }
+  }
+  renderTelemetry();
+}, 1000);
+
+/* =========================
+   14) ТЕЛЕМЕТРІЯ
+========================= */
+function renderTelemetry(){
+  const placements = getPlacements();
+  const stageCounts = new Array(STAGES.length).fill(0);
+  Object.values(placements).forEach(pl=>{ if(pl) stageCounts[pl.stage]++; });
+
+  const holdCnt = Object.values(store.items).filter(sa=>sa.status==='hold').length;
+  const probCnt = Object.values(store.items).filter(sa=>sa.status==='problem').length;
+
+  const tel = document.getElementById('telemetry');
+  tel.innerHTML = `
+    <div class="tile">${STAGES.map((s,i)=>`${s}: ${stageCounts[i]}`).join(' • ')}</div>
+    <div class="tile">Hold: ${holdCnt} • Problem: ${probCnt}</div>
+  `;
+}
+
+/* =========================
+   15) ЗБЕРЕЖЕННЯ / CSV / CLEAR
+========================= */
+document.getElementById('save').onclick=()=>{
+  const blob = new Blob([JSON.stringify(store)],{type:'application/json'});
+  const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='schedule.json'; a.click();
+}
+document.getElementById('load').onclick=()=>{
+  const i = document.createElement('input'); i.type='file'; i.accept='application/json';
+  i.onchange=async ()=>{
+    try{
+      const txt = await i.files[0].text();
+      const data = JSON.parse(txt);
+      store.weekStart = new Date(data.weekStart||store.weekStart);
+      store.queue = Array.isArray(data.queue)? data.queue : store.queue;
+      store.placementsByWeek = data.placementsByWeek || {};
+      store.items = data.items || store.items;
+      renderAll();
+    }catch(e){ alert('Помилка читання JSON'); }
+  };
+  i.click();
+}
+document.getElementById('csv').onclick=()=>{
+  const rows=[['WeekStart','Project','SA','Frame','Status','Stage','Day']];
+  const days = getWeekDates();
+  const placements = getPlacements();
+  for(const id in placements){
+    const p = placements[id], sa=store.items[id];
+    rows.push([weekKey(), sa.project, sa.id, sa.frame, sa.status, STAGES[p.stage], days[p.day].toLocaleDateString('uk-UA')]);
+  }
+  const csv = rows.map(r=>r.map(x=>`"${String(x).replaceAll('"','""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv'}); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=`schedule_${weekKey()}.csv`; a.click();
+}
+document.getElementById('clear').onclick=()=>{
+  if(!confirm('Очистити розклад (поточний тиждень)?')) return;
+  const placements = getPlacements();
+  const ids = Object.keys(placements);
+  store.queue = Array.from(new Set([...ids, ...store.queue]));
+  store.placementsByWeek[weekKey()] = {};
+  Object.values(store.items).forEach(sa=>{sa.holdStartedAt=null; sa.overSlaStartedAt=null; sa.stageStartedAt=null; sa.nightsTotal=0;});
+  renderAll();
+}
+
+/* =========================
+   16) ПОВНИЙ РЕНДЕР
+========================= */
+function renderGantt(){ renderGanttFrame(); updateSlots(); }
+function renderLeft(){ fillProjectFilter(); renderQueue(); }
+function renderAll(){ renderLeft(); renderGantt(); }
+
+/* =========================
+   17) ПОЧАТКОВІ ДАНІ
+========================= */
+function seed(){
+  let n=61000;
+  for(let i=0;i<18;i++){
+    const proj = projects[i%3];
+    const id = `SA-${n+i}`;
+    const frame = `F-${100+i}`;
+    store.items[id] = {
+      id, frame, project: proj, status:'planned',
+      slaMinutes:3, history:[], createdAt:now(),
+      nightsTotal:0, stageStartedAt:null, overSlaStartedAt:null, holdStartedAt:null
+    };
+    store.queue.push(id);
+  }
+}
+
+/* =========================
+   18) СТАРТ
+========================= */
+renderAll();
+</script>
+</body>
+</html>
